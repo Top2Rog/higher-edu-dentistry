@@ -1,0 +1,191 @@
+rules_version = '2';
+
+// Security rules for the postgraduate-studies registry.
+// Every permission in the spec is enforced here, on the server.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ───────────── helpers ─────────────
+    // The caller's account is read once per rule (profile()) and passed to
+    // small helpers, which keeps the compiled ruleset small.
+    function signedIn() { return request.auth != null; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function profile() { return get(userPath(request.auth.uid)).data; }
+    function ok(u) { return u.active == true; }
+    function mgr(u) { return u.active == true && u.role == 'manager'; }
+    function has(u, perm) {
+      return u.active == true && (u.role == 'manager' || u.get(perm, false) == true);
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function studentDoc(id) { return get(/databases/$(database)/documents/students/$(id)).data; }
+
+    function validStudentFields(d) {
+      return d.fullName is string && d.fullName.size() > 0
+        && d.surname is string && d.surname.size() > 0
+        && d.studyType in ['masters', 'phd', 'board']
+        && d.inIraq is bool
+        && (d.inIraq || (d.country is string && d.country.size() > 0))
+        && d.institution is string && d.institution.size() > 0
+        && d.startDate is timestamp
+        && d.durationYears is int && d.durationYears >= 1 && d.durationYears <= 20;
+    }
+
+    // ───────────── first-time setup ─────────────
+    // Lets the very first account become manager, once. After meta/bootstrap
+    // exists nobody can use this path again.
+    match /meta/bootstrap {
+      allow get: if true;
+      allow create: if signedIn()
+        && !exists(/databases/$(database)/documents/meta/bootstrap)
+        && request.resource.data.managerUid == request.auth.uid
+        && getAfter(userPath(request.auth.uid)).data.role == 'manager';
+      allow update, delete: if false;
+    }
+
+    // ───────────── accounts ─────────────
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || mgr(profile()));
+      allow create: if (signedIn() && request.auth.uid != uid && mgr(profile()))
+        || (signedIn() && request.auth.uid == uid
+            && !exists(/databases/$(database)/documents/meta/bootstrap)
+            && existsAfter(/databases/$(database)/documents/meta/bootstrap)
+            && request.resource.data.role == 'manager'
+            && request.resource.data.active == true);
+      // The manager cannot demote or disable their own account by mistake.
+      allow update: if signedIn() && mgr(profile())
+        && !(uid == request.auth.uid && changed().hasAny(['role', 'active']));
+      allow delete: if false;
+    }
+
+    // ───────────── registrations ─────────────
+    match /students/{id} {
+      allow read: if signedIn() && ok(profile());
+      allow create: if signedIn() && studentCreateOk(profile(), request.resource.data);
+      allow update: if signedIn() && studentUpdateOk(profile(), resource.data, request.resource.data);
+      allow delete: if false;
+
+      function studentCreateOk(u, d) {
+        return has(u, 'canAdd')
+          && validStudentFields(d)
+          && d.status in ['draft', 'pending']
+          && d.archived == false
+          && d.hasPendingChange == false
+          && d.extensionYears == 0
+          && d.createdBy == request.auth.uid;
+      }
+
+      function studentUpdateOk(u, old, d) {
+        return mgr(u)
+          // staff: edit a draft or rejected registration (edit permission,
+          // or the creator holding add permission), and optionally submit it
+          || (!old.archived
+              && old.status in ['draft', 'rejected']
+              && (has(u, 'canEdit') || (old.createdBy == request.auth.uid && has(u, 'canAdd')))
+              && validStudentFields(d)
+              && d.status in [old.status, 'pending']
+              && !changed().hasAny(['createdBy', 'createdAt', 'archived', 'hasPendingChange',
+                                    'extensionYears', 'rejectionReason', 'returnDate']))
+          // staff: flag/unflag a pending change on an approved registration
+          || (!old.archived
+              && old.status == 'approved'
+              && has(u, 'canEdit')
+              && changed().hasOnly(['hasPendingChange', 'pendingChangeId', 'updatedAt']))
+          // staff: move to archive (delete permission)
+          || (!old.archived
+              && has(u, 'canDelete')
+              && d.archived == true
+              && changed().hasOnly(['archived', 'archiveReason', 'archivedBy', 'archivedByName',
+                                    'archivedAt', 'updatedAt']));
+      }
+
+      match /attachments/{aid} {
+        allow read: if signedIn() && ok(profile());
+        allow create: if signedIn() && attachCreateOk(profile(), request.resource.data);
+        allow update: if signedIn() && mgr(profile());
+        allow delete: if signedIn() && attachDeleteOk(profile(), resource.data.state, id);
+      }
+
+      match /extensions/{eid} {
+        allow read: if signedIn() && ok(profile());
+        allow write: if signedIn() && mgr(profile());
+      }
+    }
+
+    function attachCreateOk(u, d) {
+      return (has(u, 'canAdd') || has(u, 'canEdit'))
+        && d.uploadedBy == request.auth.uid
+        && d.state in ['active', 'pending']
+        && d.sizeBytes <= 1000000;
+    }
+
+    function attachDeleteOk(u, state, studentId) {
+      return mgr(u)
+        || (has(u, 'canEdit') && state == 'pending')
+        || ((has(u, 'canEdit') || has(u, 'canAdd'))
+            && studentDoc(studentId).status in ['draft', 'rejected']);
+    }
+
+    // File bytes, kept apart so lists never download them.
+    match /attachmentFiles/{aid} {
+      allow read: if signedIn() && ok(profile());
+      allow create: if signedIn() && attachFileCreateOk(profile(), request.resource.data);
+      allow update: if false;
+      allow delete: if signedIn() && attachDeleteOk(profile(),
+          get(/databases/$(database)/documents/students/$(resource.data.studentId)/attachments/$(aid)).data.state,
+          resource.data.studentId);
+
+      function attachFileCreateOk(u, d) {
+        return (has(u, 'canAdd') || has(u, 'canEdit'))
+          && d.uploadedBy == request.auth.uid
+          && d.data is bytes
+          && d.data.size() <= 1000000;
+      }
+    }
+
+    // ───────────── change requests on approved registrations ─────────────
+    match /changeRequests/{rid} {
+      allow read: if signedIn() && ok(profile());
+      allow create: if signedIn() && requestCreateOk(profile(), request.resource.data);
+      allow update: if signedIn() && requestUpdateOk(profile(), resource.data, request.resource.data);
+      allow delete: if false;
+
+      function requestCreateOk(u, d) {
+        return has(u, 'canEdit')
+          && d.requestedBy == request.auth.uid
+          && d.status == 'pending'
+          && d.type in ['edit', 'extension', 'returnToWork']
+          && studentPendingOk(studentDoc(d.studentId));
+      }
+
+      function studentPendingOk(st) {
+        return st.status == 'approved' && st.hasPendingChange == false;
+      }
+
+      function requestUpdateOk(u, old, d) {
+        return mgr(u)
+          || (has(u, 'canEdit')
+              && old.status in ['pending', 'rejected']
+              && d.status in ['pending', 'cancelled']
+              && d.studentId == old.studentId
+              && d.type == old.type);
+      }
+    }
+
+    // ───────────── audit log: append-only ─────────────
+    match /auditLog/{eid} {
+      allow read: if signedIn() && ok(profile());
+      allow create: if signedIn()
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.at == request.time
+        && (firstSetup() || ok(profile()));
+      allow update, delete: if false;
+
+      // The setup entry is written in the same batch that creates the first
+      // manager, before that manager's account document exists.
+      function firstSetup() {
+        return !exists(/databases/$(database)/documents/meta/bootstrap)
+          && existsAfter(/databases/$(database)/documents/meta/bootstrap);
+      }
+    }
+  }
+}
