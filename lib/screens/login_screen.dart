@@ -12,7 +12,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
   late final Future<bool> _bootstrapped = AuthService.instance.isBootstrapped();
@@ -21,21 +21,12 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
-      await AuthService.instance.signIn(_email.text, _password.text);
+      await AuthService.instance.signIn(_username.text, _password.text);
     } catch (e) {
       if (mounted) showMessage(context, authErrorMessage(e), error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _forgot() async {
-    if (_email.text.trim().isEmpty) {
-      showMessage(context, 'اكتب بريدك الإلكتروني أولاً.', error: true);
-      return;
-    }
-    await runAction(context, () => AuthService.instance.sendPasswordReset(_email.text),
-        success: 'أُرسل رابط إعادة تعيين كلمة المرور إلى بريدك.');
   }
 
   @override
@@ -60,11 +51,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
                       const SizedBox(height: 24),
                       TextFormField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
+                        controller: _username,
+                        autocorrect: false,
                         textDirection: TextDirection.ltr,
                         decoration: const InputDecoration(
-                            labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.email_outlined)),
+                            labelText: 'اسم المستخدم', prefixIcon: Icon(Icons.person_outline)),
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'هذا الحقل مطلوب' : null,
                       ),
                       const SizedBox(height: 12),
@@ -86,7 +77,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                 height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
                             : const Text('تسجيل الدخول'),
                       ),
-                      TextButton(onPressed: _forgot, child: const Text('نسيت كلمة المرور؟')),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Text('نسيت كلمة المرور؟ راجع مدير الشعبة.',
+                            textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+                      ),
                       FutureBuilder<bool>(
                         future: _bootstrapped,
                         builder: (context, snap) => snap.data == false
@@ -119,7 +114,7 @@ class SetupScreen extends StatefulWidget {
 class _SetupScreenState extends State<SetupScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _email = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _busy = false;
@@ -130,7 +125,7 @@ class _SetupScreenState extends State<SetupScreen> {
     final ok = await runAction(
       context,
       () => AuthService.instance.setupFirstManager(
-          name: _name.text, email: _email.text, password: _password.text),
+          name: _name.text, username: _username.text, password: _password.text),
       success: 'أُنشئ حساب مدير الشعبة.',
     );
     if (!mounted) return;
@@ -164,10 +159,11 @@ class _SetupScreenState extends State<SetupScreen> {
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
-                        controller: _email,
+                        controller: _username,
+                        autocorrect: false,
                         textDirection: TextDirection.ltr,
-                        decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
-                        validator: (v) => (v == null || !v.contains('@')) ? 'بريد غير صحيح' : null,
+                        decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+                        validator: AuthService.validateUsername,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(

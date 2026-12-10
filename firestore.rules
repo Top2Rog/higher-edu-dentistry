@@ -57,6 +57,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ───────────── usernames ─────────────
+    // Maps a username to its sign-in account. Read before sign-in, one name
+    // at a time; listing all usernames is not allowed.
+    match /usernames/{name} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && name.matches('^[a-z0-9._-]{3,30}$')
+        && (mgr(profile())
+            || (request.resource.data.uid == request.auth.uid
+                && !exists(/databases/$(database)/documents/meta/bootstrap)
+                && existsAfter(/databases/$(database)/documents/meta/bootstrap)));
+      allow update: if signedIn() && mgr(profile());
+      allow delete: if false;
+    }
+
     // ───────────── registrations ─────────────
     match /students/{id} {
       allow read: if signedIn() && ok(profile());
@@ -74,13 +90,19 @@ service cloud.firestore {
           && d.createdBy == request.auth.uid;
       }
 
+      // The caller's own record, from this account or one a password reset
+      // replaced.
+      function isMine(u, id) {
+        return id == request.auth.uid || id in u.get('formerUids', []);
+      }
+
       function studentUpdateOk(u, old, d) {
         return mgr(u)
           // staff: edit a draft or rejected registration (edit permission,
           // or the creator holding add permission), and optionally submit it
           || (!old.archived
               && old.status in ['draft', 'rejected']
-              && (has(u, 'canEdit') || (old.createdBy == request.auth.uid && has(u, 'canAdd')))
+              && (has(u, 'canEdit') || (isMine(u, old.createdBy) && has(u, 'canAdd')))
               && validStudentFields(d)
               && d.status in [old.status, 'pending']
               && !changed().hasAny(['createdBy', 'createdAt', 'archived', 'hasPendingChange',

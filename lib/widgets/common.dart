@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/formatters.dart';
@@ -293,5 +294,122 @@ class _Cell extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Text(text, style: TextStyle(fontWeight: bold ? FontWeight.bold : null, fontSize: 13)),
+      );
+}
+
+String? _passwordRule(String? v) => (v == null || v.length < 6) ? '6 أحرف على الأقل' : null;
+
+/// Asks the manager for a new password for someone else. Null when cancelled.
+Future<String?> newPasswordDialog(BuildContext context, String title) {
+  final ctrl = TextEditingController();
+  final key = GlobalKey<FormState>();
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 420,
+        child: Form(
+          key: key,
+          child: TextFormField(
+            controller: ctrl,
+            autofocus: true,
+            textDirection: TextDirection.ltr,
+            decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة'),
+            validator: _passwordRule,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: () {
+            if (key.currentState!.validate()) Navigator.pop(c, ctrl.text);
+          },
+          child: const Text('تعيين'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The signed-in user changes their own password.
+Future<void> changePasswordDialog(BuildContext context, AppUser me) => showDialog(
+      context: context,
+      builder: (_) => _ChangePasswordDialog(me),
+    );
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog(this.me);
+  final AppUser me;
+
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final _key = GlobalKey<FormState>();
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _busy = false;
+
+  Future<void> _save() async {
+    if (!_key.currentState!.validate()) return;
+    setState(() => _busy = true);
+    try {
+      await AuthService.instance.changeOwnPassword(widget.me, _current.text, _next.text);
+      if (!mounted) return;
+      Navigator.pop(context);
+      showMessage(context, 'غُيّرت كلمة المرور.');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      final wrong = e.code == 'wrong-password' || e.code == 'invalid-credential';
+      showMessage(context, wrong ? 'كلمة المرور الحالية غير صحيحة.' : authErrorMessage(e), error: true);
+    } catch (e) {
+      if (mounted) showMessage(context, authErrorMessage(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('تغيير كلمة المرور'),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: _key,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextFormField(
+                controller: _current,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'كلمة المرور الحالية'),
+                validator: (v) => (v == null || v.isEmpty) ? 'هذا الحقل مطلوب' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _next,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة'),
+                validator: _passwordRule,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _confirm,
+                obscureText: true,
+                textDirection: TextDirection.ltr,
+                decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة'),
+                validator: (v) => v != _next.text ? 'كلمتا المرور غير متطابقتين' : null,
+              ),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: _busy ? null : _save, child: const Text('حفظ')),
+        ],
       );
 }

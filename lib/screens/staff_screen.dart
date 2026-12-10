@@ -65,14 +65,14 @@ class _UserCard extends StatelessWidget {
           const SizedBox(width: 8),
           if (!u.active) const Pill('معطّل', color: Colors.red),
         ]),
-        subtitle: Text('${u.email}\n${u.roleLabel} · ${perms.isEmpty ? 'بلا صلاحيات' : perms}'),
+        subtitle: Text('${u.username}\n${u.roleLabel} · ${perms.isEmpty ? 'بلا صلاحيات' : perms}'),
         isThreeLine: true,
         trailing: u.isManager
             ? null
             : PopupMenuButton<String>(
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'perms', child: Text('تعديل الصلاحيات')),
-                  const PopupMenuItem(value: 'reset', child: Text('إرسال رابط إعادة تعيين كلمة المرور')),
+                  const PopupMenuItem(value: 'reset', child: Text('تعيين كلمة مرور جديدة')),
                   PopupMenuItem(value: 'toggle', child: Text(u.active ? 'تعطيل الحساب' : 'تفعيل الحساب')),
                 ],
                 onSelected: (v) async {
@@ -82,8 +82,11 @@ class _UserCard extends StatelessWidget {
                       await showDialog(
                           context: context, builder: (_) => _StaffDialog(manager: manager, existing: u));
                     case 'reset':
-                      await runAction(context, () => auth.resetStaffPassword(manager, u),
-                          success: 'أُرسل الرابط إلى ${u.email}.');
+                      final password = await newPasswordDialog(context, 'كلمة مرور جديدة لـ ${u.name}');
+                      if (password != null && context.mounted) {
+                        await runAction(context, () => auth.resetStaffPassword(manager, u, password),
+                            success: 'عُيّنت كلمة المرور الجديدة. أبلغ ${u.name} بها.');
+                      }
                     case 'toggle':
                       final ok = await confirmDialog(
                         context,
@@ -117,7 +120,7 @@ class _StaffDialog extends StatefulWidget {
 class _StaffDialogState extends State<_StaffDialog> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _email = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
   late bool _add = widget.existing?.canAdd ?? true;
   late bool _edit = widget.existing?.canEdit ?? false;
@@ -136,7 +139,7 @@ class _StaffDialogState extends State<_StaffDialog> {
           ? auth.createStaff(
               manager: widget.manager,
               name: _name.text,
-              email: _email.text,
+              username: _username.text,
               password: _password.text,
               canAdd: _add,
               canEdit: _edit,
@@ -170,10 +173,11 @@ class _StaffDialogState extends State<_StaffDialog> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: _email,
+                  controller: _username,
+                  autocorrect: false,
                   textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
-                  validator: (v) => (v == null || !v.contains('@')) ? 'بريد غير صحيح' : null,
+                  decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+                  validator: AuthService.validateUsername,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

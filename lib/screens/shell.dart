@@ -144,10 +144,12 @@ class _ShellState extends State<Shell> {
           icon: const Icon(Icons.account_circle_outlined),
           itemBuilder: (_) => [
             PopupMenuItem(enabled: false, child: Text('${widget.me.name}\n${widget.me.roleLabel}')),
+            const PopupMenuItem(value: 'password', child: Text('تغيير كلمة المرور')),
             const PopupMenuItem(value: 'out', child: Text('تسجيل الخروج')),
           ],
           onSelected: (v) {
             if (v == 'out') AuthService.instance.signOut();
+            if (v == 'password') changePasswordDialog(context, widget.me);
           },
         ),
         const SizedBox(width: 8),

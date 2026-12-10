@@ -17,9 +17,9 @@ class MyRegistrationsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = Session.of(context);
     final me = session.user;
-    final mine = session.students.where((s) => s.createdBy == me.uid).toList();
+    final mine = session.students.where((s) => me.owns(s.createdBy)).toList();
     List<Student> by(RecordStatus st) => mine.where((s) => s.status == st).toList();
-    final myRequests = session.requests.where((r) => r.requestedBy == me.uid).toList();
+    final myRequests = session.requests.where((r) => me.owns(r.requestedBy)).toList();
     final rejectedRequests = myRequests.where((r) => r.isRejected).toList();
     final pendingRequests = myRequests.where((r) => r.isPending).toList();
     final byId = {for (final s in session.students) s.id: s};

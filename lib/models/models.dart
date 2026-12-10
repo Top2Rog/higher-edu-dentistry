@@ -11,22 +11,31 @@ class AppUser {
   AppUser({
     required this.uid,
     required this.name,
-    required this.email,
+    required this.username,
     required this.role,
     required this.canAdd,
     required this.canEdit,
     required this.canDelete,
     required this.active,
+    this.formerUids = const [],
+    this.replacedBy,
   });
 
   final String uid;
   final String name;
-  final String email;
+  final String username;
   final String role; // manager | staff
   final bool canAdd;
   final bool canEdit;
   final bool canDelete;
   final bool active;
+
+  /// Sign-in accounts this person used before a password reset by the
+  /// manager (each reset moves them to a new account).
+  final List<String> formerUids;
+
+  /// Set on an account that a password reset replaced.
+  final String? replacedBy;
 
   bool get isManager => role == 'manager';
   bool get mayAdd => isManager || canAdd;
@@ -34,17 +43,22 @@ class AppUser {
   bool get mayDelete => isManager || canDelete;
   String get roleLabel => isManager ? 'مدير الشعبة' : 'موظف';
 
+  /// True when [id] is this person's account, current or former.
+  bool owns(String id) => id == uid || formerUids.contains(id);
+
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
     return AppUser(
       uid: doc.id,
       name: d['name'] ?? '',
-      email: d['email'] ?? '',
+      username: d['username'] ?? '',
       role: d['role'] ?? 'staff',
       canAdd: d['canAdd'] == true,
       canEdit: d['canEdit'] == true,
       canDelete: d['canDelete'] == true,
       active: d['active'] == true,
+      formerUids: List<String>.from(d['formerUids'] ?? const []),
+      replacedBy: d['replacedBy'] as String?,
     );
   }
 }
@@ -374,7 +388,8 @@ const Map<String, String> actionLabels = {
   'user_update': 'تعديل صلاحيات حساب',
   'user_disable': 'تعطيل حساب',
   'user_enable': 'تفعيل حساب',
-  'password_reset': 'إرسال رابط إعادة تعيين كلمة المرور',
+  'password_reset': 'تعيين كلمة مرور جديدة',
+  'password_change': 'تغيير كلمة المرور',
 };
 
 class AuditEntry {

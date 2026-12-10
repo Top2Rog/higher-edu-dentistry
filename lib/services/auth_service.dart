@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -28,8 +29,39 @@ class AuthService {
       .where((s) => !s.metadata.hasPendingWrites)
       .map((s) => s.exists ? AppUser.fromDoc(s) : null);
 
-  Future<void> signIn(String email, String password) =>
-      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+  /// Usernames: 3 to 30 Latin letters, digits, dot, dash or underscore.
+  static final usernamePattern = RegExp(r'^[a-z0-9._-]{3,30}$');
+
+  static String normalize(String username) => username.trim().toLowerCase();
+
+  static String? validateUsername(String? v) {
+    final u = normalize(v ?? '');
+    if (u.isEmpty) return 'هذا الحقل مطلوب';
+    if (!usernamePattern.hasMatch(u)) {
+      return 'من 3 إلى 30 حرفاً: أحرف إنجليزية وأرقام و . _ -';
+    }
+    return null;
+  }
+
+  /// Firebase Auth signs in with an email, so each account gets a hidden
+  /// internal address. Nobody sees or types it; usernames/{username} maps
+  /// the username to it. The random part lets a password reset create a new
+  /// account for the same username.
+  String _internalEmail(String username) {
+    final r = Random.secure();
+    final tag = List.generate(8, (_) => r.nextInt(16).toRadixString(16)).join();
+    return '$username.$tag@users.higher-edu.app';
+  }
+
+  DocumentReference<Map<String, dynamic>> _usernameDoc(String username) =>
+      _db.collection('usernames').doc(username);
+
+  Future<void> signIn(String username, String password) async {
+    final snap = await _usernameDoc(normalize(username)).get();
+    final email = snap.data()?['email'] as String?;
+    if (email == null) throw FirebaseAuthException(code: 'invalid-credential');
+    await _auth.signInWithEmailAndPassword(email: email, password: password);
+  }
 
   Future<void> signOut() async {
     await _auth.signOut();
@@ -38,8 +70,14 @@ class AuthService {
     if (useEmulator) web.window.location.reload();
   }
 
-  Future<void> sendPasswordReset(String email) =>
-      _auth.sendPasswordResetEmail(email: email.trim());
+  /// The signed-in user changes their own password.
+  Future<void> changeOwnPassword(AppUser me, String current, String next) async {
+    final user = _auth.currentUser!;
+    await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: user.email!, password: current));
+    await user.updatePassword(next);
+    await _db.collection('auditLog').add(auditDoc(me, 'password_change', targetName: me.name));
+  }
 
   /// True once the first manager account has been set up.
   Future<bool> isBootstrapped() async =>
@@ -48,16 +86,17 @@ class AuthService {
   /// One-time setup: creates the first manager account and locks setup.
   Future<void> setupFirstManager({
     required String name,
-    required String email,
+    required String username,
     required String password,
   }) async {
-    final cred = await _auth.createUserWithEmailAndPassword(
-        email: email.trim(), password: password);
+    final uname = normalize(username);
+    final email = _internalEmail(uname);
+    final cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
     final uid = cred.user!.uid;
     final me = AppUser(
       uid: uid,
       name: name.trim(),
-      email: email.trim(),
+      username: uname,
       role: 'manager',
       canAdd: true,
       canEdit: true,
@@ -67,7 +106,7 @@ class AuthService {
     final batch = _db.batch();
     batch.set(_db.collection('users').doc(uid), {
       'name': me.name,
-      'email': me.email,
+      'username': uname,
       'role': 'manager',
       'canAdd': true,
       'canEdit': true,
@@ -76,6 +115,7 @@ class AuthService {
       'createdAt': FieldValue.serverTimestamp(),
       'createdBy': uid,
     });
+    batch.set(_usernameDoc(uname), {'uid': uid, 'email': email});
     batch.set(_db.collection('meta').doc('bootstrap'), {
       'done': true,
       'managerUid': uid,
@@ -102,8 +142,6 @@ class AuthService {
     if (res.statusCode == 200) return body['localId'] as String;
     final message = ((body['error'] as Map?)?['message'] as String?) ?? '';
     final code = switch (message.split(' ').first) {
-      'EMAIL_EXISTS' => 'email-already-in-use',
-      'INVALID_EMAIL' => 'invalid-email',
       'WEAK_PASSWORD' => 'weak-password',
       'TOO_MANY_ATTEMPTS_TRY_LATER' => 'too-many-requests',
       _ => 'unknown',
@@ -115,18 +153,23 @@ class AuthService {
   Future<void> createStaff({
     required AppUser manager,
     required String name,
-    required String email,
+    required String username,
     required String password,
     required bool canAdd,
     required bool canEdit,
     required bool canDelete,
   }) async {
-    final uid = await _createAccount(email.trim(), password);
+    final uname = normalize(username);
+    if ((await _usernameDoc(uname).get()).exists) {
+      throw FirebaseAuthException(code: 'username-taken');
+    }
+    final email = _internalEmail(uname);
+    final uid = await _createAccount(email, password);
 
     final batch = _db.batch();
     batch.set(_db.collection('users').doc(uid), {
       'name': name.trim(),
-      'email': email.trim(),
+      'username': uname,
       'role': 'staff',
       'canAdd': canAdd,
       'canEdit': canEdit,
@@ -135,14 +178,44 @@ class AuthService {
       'createdAt': FieldValue.serverTimestamp(),
       'createdBy': manager.uid,
     });
+    batch.set(_usernameDoc(uname), {'uid': uid, 'email': email});
     batch.set(
       _db.collection('auditLog').doc(),
       auditDoc(manager, 'user_create', targetName: name.trim(), changes: [
+        change('اسم المستخدم', '—', uname),
         change('صلاحية الإضافة', '—', canAdd ? 'نعم' : 'لا'),
         change('صلاحية التعديل', '—', canEdit ? 'نعم' : 'لا'),
         change('صلاحية الحذف', '—', canDelete ? 'نعم' : 'لا'),
       ]),
     );
+    await batch.commit();
+  }
+
+  /// The manager sets a new password for a staff member. The free plan cannot
+  /// change another person's password, so the staff member moves to a new
+  /// sign-in account with the same username, name and permissions; the old
+  /// account is closed and remembered in formerUids, so their earlier
+  /// registrations stay theirs.
+  Future<void> resetStaffPassword(AppUser manager, AppUser staff, String password) async {
+    final email = _internalEmail(staff.username);
+    final newUid = await _createAccount(email, password);
+    final batch = _db.batch();
+    batch.set(_db.collection('users').doc(newUid), {
+      'name': staff.name,
+      'username': staff.username,
+      'role': staff.role,
+      'canAdd': staff.canAdd,
+      'canEdit': staff.canEdit,
+      'canDelete': staff.canDelete,
+      'active': staff.active,
+      'formerUids': [...staff.formerUids, staff.uid],
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdBy': manager.uid,
+    });
+    batch.update(_db.collection('users').doc(staff.uid), {'active': false, 'replacedBy': newUid});
+    batch.set(_usernameDoc(staff.username), {'uid': newUid, 'email': email});
+    batch.set(_db.collection('auditLog').doc(),
+        auditDoc(manager, 'password_reset', targetName: staff.name));
     await batch.commit();
   }
 
@@ -178,33 +251,26 @@ class AuthService {
     await batch.commit();
   }
 
-  Future<void> resetStaffPassword(AppUser manager, AppUser staff) async {
-    await sendPasswordReset(staff.email);
-    await _db.collection('auditLog').add(
-        auditDoc(manager, 'password_reset', targetName: staff.name));
-  }
-
   Stream<List<AppUser>> allUsers() => _db
       .collection('users')
       .orderBy('name')
       .snapshots()
-      .map((s) => s.docs.map(AppUser.fromDoc).toList());
+      .map((s) => s.docs.map(AppUser.fromDoc).where((u) => u.replacedBy == null).toList());
 }
 
 /// Arabic message for a Firebase Auth error.
 String authErrorMessage(Object e) {
   if (e is FirebaseAuthException) {
     switch (e.code) {
-      case 'invalid-email':
-        return 'البريد الإلكتروني غير صحيح.';
       case 'user-disabled':
         return 'هذا الحساب معطّل.';
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
-        return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-      case 'email-already-in-use':
-        return 'هذا البريد الإلكتروني مستخدم لحساب آخر.';
+      case 'invalid-email':
+        return 'اسم المستخدم أو كلمة المرور غير صحيحة.';
+      case 'username-taken':
+        return 'اسم المستخدم هذا مستخدم لحساب آخر.';
       case 'weak-password':
         return 'كلمة المرور ضعيفة: 6 أحرف على الأقل.';
       case 'too-many-requests':

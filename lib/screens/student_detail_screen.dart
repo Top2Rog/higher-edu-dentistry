@@ -147,7 +147,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
     final repo = StudentRepo.instance;
     final unapproved = s.status == RecordStatus.draft || s.status == RecordStatus.rejected;
     final canEditUnapproved =
-        !s.archived && unapproved && (me.mayEdit || (s.createdBy == me.uid && me.mayAdd));
+        !s.archived && unapproved && (me.mayEdit || (me.owns(s.createdBy) && me.mayAdd));
     final buttons = <Widget>[
       if (canEditUnapproved)
         FilledButton.icon(
