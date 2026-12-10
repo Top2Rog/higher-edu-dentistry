@@ -5,7 +5,8 @@
 
 ## المشروع الحالي
 
-- رابط التطبيق: https://dent-kerbala-pg-8324.web.app
+- رابط التطبيق (Firebase Hosting): https://dent-kerbala-pg-8324.web.app
+- رابط التطبيق (GitHub Pages): https://top2rog.github.io/higher-edu-dentistry/
 - مشروع Firebase: `dent-kerbala-pg-8324` (خطة Spark المجانية، Firestore في الدوحة `me-central1`)
 - لوحة التحكم: https://console.firebase.google.com/project/dent-kerbala-pg-8324
 
@@ -16,6 +17,12 @@ flutter build web
 ```
 ```powershell
 firebase deploy --only "firestore:rules,hosting"
+```
+
+لتحديث نسخة GitHub Pages: ابنِ بالمسار الفرعي ثم ادفع محتوى `build/web` إلى فرع `gh-pages`:
+
+```powershell
+flutter build web --base-href /higher-edu-dentistry/
 ```
 
 ## الإعداد لأول مرة (لمشروع جديد)
