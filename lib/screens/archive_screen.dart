@@ -34,7 +34,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
           Text(
             me.isManager
                 ? 'التسجيلات المحذوفة. افتح التسجيل لاسترجاعه.'
-                : 'التسجيلات المحذوفة. الاسترجاع لمدير الشعبة فقط.',
+                : 'التسجيلات المحذوفة. الاسترجاع للمدير فقط.',
             style: TextStyle(color: Colors.grey.shade700),
           ),
           const SizedBox(height: 12),

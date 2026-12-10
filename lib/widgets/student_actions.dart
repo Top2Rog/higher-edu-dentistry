@@ -46,7 +46,7 @@ Future<void> requestExtension(BuildContext context, Student s, {ChangeRequest? e
           ),
           const SizedBox(height: 8),
           if (!Session.instance.user.isManager)
-            Text('يُرسل التمديد لموافقة مدير الشعبة.', style: TextStyle(color: Colors.grey.shade600)),
+            Text('يُرسل التمديد لموافقة المدير.', style: TextStyle(color: Colors.grey.shade600)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),

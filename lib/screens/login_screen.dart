@@ -58,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const CollegeLogo(size: 130),
                       const SizedBox(height: 16),
                       const Text(
-                        'نظام الدراسات العليا',
+                        'نظام إدارة طلاب الدراسات العليا',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                       ),
@@ -105,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 10),
                         child: Text(
-                          'نسيت كلمة المرور؟ راجع مدير الشعبة.',
+                          'نسيت كلمة المرور؟ راجع المدير.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Colors.black54),
                         ),
@@ -161,7 +161,7 @@ class _SetupScreenState extends State<SetupScreen> {
         username: _username.text,
         password: _password.text,
       ),
-      success: 'أُنشئ حساب مدير الشعبة.',
+      success: 'أُنشئ حساب المدير.',
     );
     if (!mounted) return;
     setState(() => _busy = false);
@@ -185,7 +185,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      'أنشئ حساب مدير الشعبة. هذه الخطوة تُنفَّذ مرة واحدة فقط، '
+                      'أنشئ حساب المدير. هذه الخطوة تُنفَّذ مرة واحدة فقط، '
                       'ثم يُنشئ المدير حسابات الموظفين من داخل التطبيق.',
                     ),
                     const SizedBox(height: 16),

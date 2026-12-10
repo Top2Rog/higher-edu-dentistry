@@ -33,7 +33,7 @@ class HigherEduApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'الدراسات العليا - كلية طب الأسنان',
+        title: 'نظام إدارة طلاب الدراسات العليا - كلية طب الأسنان',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ar'),
@@ -68,7 +68,7 @@ class AuthGate extends StatelessWidget {
                 return _Blocked(
                   me == null
                       ? 'هذا الحساب غير مسجّل في النظام.'
-                      : 'هذا الحساب معطّل. راجع مدير الشعبة.',
+                      : 'هذا الحساب معطّل. راجع المدير.',
                 );
               }
               Session.instance.setUser(me);

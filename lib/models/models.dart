@@ -41,7 +41,7 @@ class AppUser {
   bool get mayAdd => isManager || canAdd;
   bool get mayEdit => isManager || canEdit;
   bool get mayDelete => isManager || canDelete;
-  String get roleLabel => isManager ? 'مدير الشعبة' : 'موظف';
+  String get roleLabel => isManager ? 'المدير' : 'موظف';
 
   /// True when [id] is this person's account, current or former.
   bool owns(String id) => id == uid || formerUids.contains(id);
@@ -449,7 +449,7 @@ class AuditEntry {
       id: doc.id,
       action: d['action'] ?? '',
       actorName: d['actorName'] ?? '',
-      actorRole: d['actorRole'] ?? '',
+      actorRole: ((d['actorRole'] ?? '') as String).replaceAll('مدير الشعبة', 'المدير'),
       actorId: d['actorId'] ?? '',
       at: _ts(d['at']),
       studentId: d['studentId'],

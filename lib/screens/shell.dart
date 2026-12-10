@@ -120,7 +120,7 @@ class _ShellState extends State<Shell> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('نظام الدراسات العليا',
+            const Text('نظام إدارة طلاب الدراسات العليا',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             Text('كلية طب الأسنان - جامعة كربلاء',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
