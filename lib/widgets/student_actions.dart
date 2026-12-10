@@ -45,22 +45,21 @@ Future<void> requestExtension(BuildContext context, Student s, {ChangeRequest? e
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          Text('يُرسل التمديد لموافقة مدير الشعبة.', style: TextStyle(color: Colors.grey.shade600)),
+          if (!Session.instance.user.isManager)
+            Text('يُرسل التمديد لموافقة مدير الشعبة.', style: TextStyle(color: Colors.grey.shade600)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إرسال للمراجعة')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(Session.instance.user.isManager ? 'حفظ' : 'إرسال للمراجعة')),
         ],
       ),
     ),
   );
   if (ok != true || !context.mounted) return;
-  await runAction(
-    context,
-    () => StudentRepo.instance.submitChange(Session.instance.user, s,
-        type: ChangeType.extension, proposed: {'years': years}, existing: existing),
-    success: 'أُرسل طلب التمديد للمراجعة.',
-  );
+  await _send(context, s, ChangeType.extension, {'years': years}, existing,
+      done: 'مُدّدت الدراسة.', sent: 'أُرسل طلب التمديد للمراجعة.');
 }
 
 /// Asks for the return-to-work date, then sends it for approval.
@@ -84,8 +83,9 @@ Future<void> requestReturn(BuildContext context, Student s, {ChangeRequest? exis
               ),
             DateField(label: 'تاريخ المباشرة', value: date, onChanged: (v) => date = v),
             const SizedBox(height: 8),
-            Text('بعد موافقة المدير تصبح حالة الطالب "باشر".',
-                style: TextStyle(color: Colors.grey.shade600)),
+            if (!Session.instance.user.isManager)
+              Text('بعد موافقة المدير تصبح حالة الطالب "باشر".',
+                  style: TextStyle(color: Colors.grey.shade600)),
           ]),
         ),
       ),
@@ -95,18 +95,27 @@ Future<void> requestReturn(BuildContext context, Student s, {ChangeRequest? exis
           onPressed: () {
             if (key.currentState!.validate()) Navigator.pop(c, true);
           },
-          child: const Text('إرسال للمراجعة'),
+          child: Text(Session.instance.user.isManager ? 'حفظ' : 'إرسال للمراجعة'),
         ),
       ],
     ),
   );
   if (ok != true || date == null || !context.mounted) return;
-  await runAction(
+  await _send(context, s, ChangeType.returnToWork, {'returnDate': Timestamp.fromDate(date!)}, existing,
+      done: 'سُجّلت المباشرة.', sent: 'أُرسل طلب المباشرة للمراجعة.');
+}
+
+/// The manager's change applies at once; anyone else's goes to review.
+Future<void> _send(BuildContext context, Student s, ChangeType type, Map<String, dynamic> proposed,
+    ChangeRequest? existing,
+    {required String done, required String sent}) {
+  final me = Session.instance.user;
+  final repo = StudentRepo.instance;
+  return runAction(
     context,
-    () => StudentRepo.instance.submitChange(Session.instance.user, s,
-        type: ChangeType.returnToWork,
-        proposed: {'returnDate': Timestamp.fromDate(date!)},
-        existing: existing),
-    success: 'أُرسل طلب المباشرة للمراجعة.',
+    () => me.isManager && existing == null
+        ? repo.directChange(me, s, type: type, proposed: proposed)
+        : repo.submitChange(me, s, type: type, proposed: proposed, existing: existing),
+    success: me.isManager && existing == null ? done : sent,
   );
 }

@@ -26,6 +26,7 @@ service cloud.firestore {
         && d.inIraq is bool
         && (d.inIraq || (d.country is string && d.country.size() > 0))
         && d.institution is string && d.institution.size() > 0
+        && d.get('employmentType', '') is string
         && d.startDate is timestamp
         && d.durationYears is int && d.durationYears >= 1 && d.durationYears <= 20;
     }
@@ -69,8 +70,21 @@ service cloud.firestore {
             || (request.resource.data.uid == request.auth.uid
                 && !exists(/databases/$(database)/documents/meta/bootstrap)
                 && existsAfter(/databases/$(database)/documents/meta/bootstrap)));
-      allow update: if signedIn() && mgr(profile());
-      allow delete: if false;
+      allow update, delete: if signedIn() && mgr(profile());
+    }
+
+    // ───────────── employment types ─────────────
+    // Choices for a registration's employment type, managed from the form.
+    match /employmentTypes/{tid} {
+      allow read: if signedIn() && ok(profile());
+      allow create, update: if signedIn() && typeWriteOk(profile(), request.resource.data);
+      allow delete: if signedIn() && (has(profile(), 'canAdd') || has(profile(), 'canEdit'));
+
+      function typeWriteOk(u, d) {
+        return (has(u, 'canAdd') || has(u, 'canEdit'))
+          && d.keys().hasOnly(['name'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60;
+      }
     }
 
     // ───────────── registrations ─────────────
@@ -83,7 +97,7 @@ service cloud.firestore {
       function studentCreateOk(u, d) {
         return has(u, 'canAdd')
           && validStudentFields(d)
-          && d.status in ['draft', 'pending']
+          && (d.status in ['draft', 'pending'] || (mgr(u) && d.status == 'approved'))
           && d.archived == false
           && d.hasPendingChange == false
           && d.extensionYears == 0
@@ -111,13 +125,14 @@ service cloud.firestore {
           || (!old.archived
               && old.status == 'approved'
               && has(u, 'canEdit')
-              && changed().hasOnly(['hasPendingChange', 'pendingChangeId', 'updatedAt']))
+              && changed().hasOnly(['hasPendingChange', 'pendingChangeId', 'updatedAt',
+                                    'updatedBy', 'updatedByName']))
           // staff: move to archive (delete permission)
           || (!old.archived
               && has(u, 'canDelete')
               && d.archived == true
               && changed().hasOnly(['archived', 'archiveReason', 'archivedBy', 'archivedByName',
-                                    'archivedAt', 'updatedAt']));
+                                    'archivedAt', 'updatedAt', 'updatedBy', 'updatedByName']));
       }
 
       match /attachments/{aid} {

@@ -28,6 +28,43 @@ class StudentRepo {
   CollectionReference<Map<String, dynamic>> _attachments(String id) =>
       _students.doc(id).collection('attachments');
 
+  /// Who last changed a registration, and when.
+  Map<String, dynamic> _stamp(AppUser me) => {
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': me.uid,
+        'updatedByName': me.name,
+      };
+
+  // ───────────── Employment types ─────────────
+
+  CollectionReference<Map<String, dynamic>> get _types => _db.collection('employmentTypes');
+
+  Stream<List<EmploymentType>> employmentTypes() => _types.snapshots().map((s) =>
+      s.docs.map((d) => EmploymentType(d.id, (d.data()['name'] ?? '') as String)).toList()
+        ..sort((a, b) => a.name.compareTo(b.name)));
+
+  Future<void> addEmploymentType(AppUser me, String name) async {
+    final batch = _db.batch();
+    batch.set(_types.doc(), {'name': name.trim()});
+    batch.set(_audit.doc(), auditDoc(me, 'category_add', note: name.trim()));
+    await batch.commit();
+  }
+
+  Future<void> renameEmploymentType(AppUser me, EmploymentType t, String name) async {
+    final batch = _db.batch();
+    batch.update(_types.doc(t.id), {'name': name.trim()});
+    batch.set(_audit.doc(),
+        auditDoc(me, 'category_rename', changes: [change('نوع التعيين', t.name, name.trim())]));
+    await batch.commit();
+  }
+
+  Future<void> deleteEmploymentType(AppUser me, EmploymentType t) async {
+    final batch = _db.batch();
+    batch.delete(_types.doc(t.id));
+    batch.set(_audit.doc(), auditDoc(me, 'category_delete', note: t.name));
+    await batch.commit();
+  }
+
   // ───────────── Streams ─────────────
 
   Stream<List<Student>> activeStudents() => _students
@@ -126,17 +163,19 @@ class StudentRepo {
     batch.set(ref, {
       ..._withEnd(fields, 0),
       'extensionYears': 0,
-      'status': submit ? 'pending' : 'draft',
+      'status': me.isManager ? 'approved' : (submit ? 'pending' : 'draft'),
       'hasPendingChange': false,
       'archived': false,
       'createdBy': me.uid,
       'createdByName': me.name,
       'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     batch.set(_audit.doc(),
         auditDoc(me, 'create', studentId: ref.id, studentName: name, changes: diffFields({}, fields)));
-    if (submit) batch.set(_audit.doc(), auditDoc(me, 'submit', studentId: ref.id, studentName: name));
+    if (submit && !me.isManager) {
+      batch.set(_audit.doc(), auditDoc(me, 'submit', studentId: ref.id, studentName: name));
+    }
     _addAttachments(batch, me, ref.id, name, files, 'active', []);
     await batch.commit();
     return ref.id;
@@ -151,15 +190,20 @@ class StudentRepo {
     final batch = _db.batch();
     batch.update(_students.doc(s.id), {
       ..._withEnd(fields, 0),
-      'status': submit ? 'pending' : s.status.name,
-      'updatedAt': FieldValue.serverTimestamp(),
+      'status': me.isManager ? 'approved' : (submit ? 'pending' : s.status.name),
+      if (me.isManager) 'rejectionReason': FieldValue.delete(),
+      ..._stamp(me),
     });
     final changes = diffFields(s.fieldsMap(), fields);
     if (changes.isNotEmpty) {
       batch.set(_audit.doc(),
           auditDoc(me, 'update', studentId: s.id, studentName: name, changes: changes));
     }
-    if (submit) batch.set(_audit.doc(), auditDoc(me, 'submit', studentId: s.id, studentName: name));
+    if (me.isManager) {
+      batch.set(_audit.doc(), auditDoc(me, 'approve', studentId: s.id, studentName: name));
+    } else if (submit) {
+      batch.set(_audit.doc(), auditDoc(me, 'submit', studentId: s.id, studentName: name));
+    }
     _addAttachments(batch, me, s.id, name, files, 'active', []);
     for (final a in remove) {
       batch.delete(_attachments(s.id).doc(a.id));
@@ -175,7 +219,7 @@ class StudentRepo {
     batch.update(_students.doc(s.id), {
       'status': 'approved',
       'rejectionReason': FieldValue.delete(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     batch.set(_audit.doc(), auditDoc(me, 'approve', studentId: s.id, studentName: s.displayName));
     await batch.commit();
@@ -186,7 +230,7 @@ class StudentRepo {
     batch.update(_students.doc(s.id), {
       'status': 'rejected',
       'rejectionReason': reason,
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     batch.set(_audit.doc(),
         auditDoc(me, 'reject', studentId: s.id, studentName: s.displayName, reason: reason));
@@ -234,7 +278,7 @@ class StudentRepo {
       batch.update(_students.doc(s.id), {
         'hasPendingChange': true,
         'pendingChangeId': ref.id,
-        'updatedAt': FieldValue.serverTimestamp(),
+        ..._stamp(me),
       });
     } else {
       batch.update(ref, data);
@@ -279,7 +323,7 @@ class StudentRepo {
     batch.update(_students.doc(r.studentId), {
       'hasPendingChange': false,
       'pendingChangeId': FieldValue.delete(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     for (final id in r.newAttachmentIds) {
       batch.delete(_attachments(r.studentId).doc(id));
@@ -290,39 +334,45 @@ class StudentRepo {
     await batch.commit();
   }
 
-  Future<void> approveChange(AppUser me, ChangeRequest r, Student s) async {
-    final batch = _db.batch();
+  /// Applies an edit, extension or return to an approved registration.
+  List<Map<String, dynamic>> _apply(WriteBatch batch, AppUser me, Student s, ChangeType type,
+      Map<String, dynamic> proposed, {required String requestedBy, required String requestedByName}) {
     final studentRef = _students.doc(s.id);
     final update = <String, dynamic>{
       'hasPendingChange': false,
       'pendingChangeId': FieldValue.delete(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     };
-    final changes = describeProposal(r.type, s, r.proposed);
-
-    switch (r.type) {
+    final changes = describeProposal(type, s, proposed);
+    switch (type) {
       case ChangeType.edit:
-        final merged = {...s.fieldsMap(), ...r.proposed};
+        final merged = {...s.fieldsMap(), ...proposed};
         update.addAll(_withEnd(merged, s.extensionYears));
       case ChangeType.extension:
-        final years = r.proposed['years'] as int;
+        final years = proposed['years'] as int;
         final total = s.extensionYears + years;
         update['extensionYears'] = total;
         update['endDate'] =
             Timestamp.fromDate(addYears(s.startDate, s.durationYears + total));
         batch.set(studentRef.collection('extensions').doc(), {
           'years': years,
-          'requestedBy': r.requestedBy,
-          'requestedByName': r.requestedByName,
+          'requestedBy': requestedBy,
+          'requestedByName': requestedByName,
           'approvedBy': me.uid,
           'approvedAt': FieldValue.serverTimestamp(),
         });
       case ChangeType.returnToWork:
         update['status'] = 'returned';
-        update['returnDate'] = r.proposed['returnDate'];
+        update['returnDate'] = proposed['returnDate'];
     }
     batch.update(studentRef, update);
+    return changes;
+  }
 
+  Future<void> approveChange(AppUser me, ChangeRequest r, Student s) async {
+    final batch = _db.batch();
+    final changes = _apply(batch, me, s, r.type, r.proposed,
+        requestedBy: r.requestedBy, requestedByName: r.requestedByName);
     for (final id in r.newAttachmentIds) {
       batch.update(_attachments(s.id).doc(id), {'state': 'active'});
     }
@@ -339,6 +389,34 @@ class StudentRepo {
         _audit.doc(),
         auditDoc(me, 'approve_change',
             studentId: s.id, studentName: s.displayName, note: r.type.label, changes: changes));
+    await batch.commit();
+  }
+
+  /// The manager's own edit, extension or return: applied at once, no review.
+  Future<void> directChange(
+    AppUser me,
+    Student s, {
+    required ChangeType type,
+    required Map<String, dynamic> proposed,
+    List<NewAttachment> files = const [],
+    List<AttachmentMeta> remove = const [],
+  }) async {
+    final batch = _db.batch();
+    final changes = _apply(batch, me, s, type, proposed,
+        requestedBy: me.uid, requestedByName: me.name);
+    _addAttachments(batch, me, s.id, s.displayName, files, 'active', []);
+    for (final a in remove) {
+      batch.delete(_attachments(s.id).doc(a.id));
+      batch.delete(_files.doc(a.id));
+      batch.set(_audit.doc(),
+          auditDoc(me, 'attachment_remove', studentId: s.id, studentName: s.displayName, note: a.fileName));
+    }
+    if (changes.isNotEmpty) {
+      batch.set(
+          _audit.doc(),
+          auditDoc(me, 'direct_change',
+              studentId: s.id, studentName: s.displayName, note: type.label, changes: changes));
+    }
     await batch.commit();
   }
 
@@ -367,7 +445,7 @@ class StudentRepo {
       'archivedBy': me.uid,
       'archivedByName': me.name,
       'archivedAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     batch.set(_audit.doc(),
         auditDoc(me, 'archive', studentId: s.id, studentName: s.displayName, reason: reason));
@@ -378,7 +456,7 @@ class StudentRepo {
     final batch = _db.batch();
     batch.update(_students.doc(s.id), {
       'archived': false,
-      'updatedAt': FieldValue.serverTimestamp(),
+      ..._stamp(me),
     });
     batch.set(_audit.doc(), auditDoc(me, 'restore', studentId: s.id, studentName: s.displayName));
     await batch.commit();

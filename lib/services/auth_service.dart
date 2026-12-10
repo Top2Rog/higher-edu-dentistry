@@ -219,6 +219,27 @@ class AuthService {
     await batch.commit();
   }
 
+  /// Gives an account a new username. Its password and history stay.
+  Future<void> changeUsername(AppUser manager, AppUser user, String username) async {
+    final name = normalize(username);
+    if (name == user.username) return;
+    if ((await _usernameDoc(name).get()).exists) {
+      throw FirebaseAuthException(code: 'username-taken');
+    }
+    final old = await _usernameDoc(user.username).get();
+    final email = old.data()?['email'] as String?;
+    if (email == null) throw FirebaseAuthException(code: 'user-not-found');
+    final batch = _db.batch();
+    batch.set(_usernameDoc(name), {'uid': old.data()!['uid'], 'email': email});
+    batch.delete(_usernameDoc(user.username));
+    batch.update(_db.collection('users').doc(user.uid), {'username': name});
+    batch.set(
+        _db.collection('auditLog').doc(),
+        auditDoc(manager, 'username_change',
+            targetName: user.name, changes: [change('اسم المستخدم', user.username, name)]));
+    await batch.commit();
+  }
+
   Future<void> updateStaff({
     required AppUser manager,
     required AppUser staff,

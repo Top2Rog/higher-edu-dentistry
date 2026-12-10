@@ -64,12 +64,16 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                 InfoRow('نوع الدراسة', s.studyType.label),
                 InfoRow('مكان الدراسة', s.placeLabel),
                 InfoRow(s.institutionLabel, s.institution),
+                InfoRow('نوع التعيين', s.employmentType.isEmpty ? '—' : s.employmentType),
                 InfoRow('تاريخ بدء الدراسة', formatDate(s.startDate)),
                 InfoRow('مدة الدراسة المتوقعة', yearsLabel(s.durationYears)),
                 if (s.extensionYears > 0) InfoRow('مجموع التمديد', yearsLabel(s.extensionYears)),
                 InfoRow('تاريخ الانتهاء المتوقع', formatDate(s.endDate)),
                 if (s.returnDate != null) InfoRow('تاريخ المباشرة', formatDate(s.returnDate)),
-                InfoRow('أدخله', '${s.createdByName} · ${formatDate(s.createdAt)}'),
+                InfoRow('تاريخ التسجيل', formatDateTime(s.createdAt)),
+                InfoRow('أضافه', s.createdByName),
+                if (s.updatedByName.isNotEmpty)
+                  InfoRow('آخر تعديل', '${s.updatedByName} · ${formatDateTime(s.updatedAt)}'),
               ]),
             ),
             StreamBuilder<List<Extension>>(
@@ -188,7 +192,7 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
           onPressed: () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => StudentFormScreen(student: s))),
           icon: const Icon(Icons.edit),
-          label: const Text('طلب تعديل'),
+          label: Text(me.isManager ? 'تعديل' : 'طلب تعديل'),
         ),
         OutlinedButton.icon(
           onPressed: () => requestExtension(context, s),

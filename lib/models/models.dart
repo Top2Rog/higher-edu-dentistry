@@ -114,6 +114,7 @@ class Student {
     required this.inIraq,
     required this.country,
     required this.institution,
+    this.employmentType = '',
     required this.startDate,
     required this.durationYears,
     required this.extensionYears,
@@ -128,6 +129,7 @@ class Student {
     this.createdByName = '',
     this.createdAt,
     this.updatedAt,
+    this.updatedByName = '',
   });
 
   final String id;
@@ -137,6 +139,7 @@ class Student {
   final bool inIraq;
   final String country;
   final String institution;
+  final String employmentType;
   final DateTime startDate;
   final int durationYears;
   final int extensionYears;
@@ -151,6 +154,7 @@ class Student {
   final String createdByName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String updatedByName;
 
   String get displayName => '$fullName $surname'.trim();
   DateTime get endDate => addYears(startDate, durationYears + extensionYears);
@@ -179,6 +183,7 @@ class Student {
         'inIraq': inIraq,
         'country': inIraq ? '' : country,
         'institution': institution,
+        'employmentType': employmentType,
         'startDate': Timestamp.fromDate(startDate),
         'durationYears': durationYears,
       };
@@ -193,6 +198,7 @@ class Student {
       inIraq: d['inIraq'] != false,
       country: d['country'] ?? '',
       institution: d['institution'] ?? '',
+      employmentType: d['employmentType'] ?? '',
       startDate: _date(d['startDate']) ?? today(),
       durationYears: (d['durationYears'] ?? 1) as int,
       extensionYears: (d['extensionYears'] ?? 0) as int,
@@ -207,6 +213,7 @@ class Student {
       createdByName: d['createdByName'] ?? '',
       createdAt: _ts(d['createdAt']),
       updatedAt: _ts(d['updatedAt']),
+      updatedByName: d['updatedByName'] ?? '',
     );
   }
 }
@@ -219,6 +226,7 @@ const Map<String, String> fieldLabels = {
   'inIraq': 'مكان الدراسة',
   'country': 'الدولة',
   'institution': 'اسم الجامعة أو المجلس',
+  'employmentType': 'نوع التعيين',
   'startDate': 'تاريخ بدء الدراسة',
   'durationYears': 'مدة الدراسة المتوقعة',
   'extensionYears': 'سنوات التمديد',
@@ -390,7 +398,19 @@ const Map<String, String> actionLabels = {
   'user_enable': 'تفعيل حساب',
   'password_reset': 'تعيين كلمة مرور جديدة',
   'password_change': 'تغيير كلمة المرور',
+  'username_change': 'تغيير اسم المستخدم',
+  'direct_change': 'تعديل مباشر من المدير',
+  'category_add': 'إضافة تصنيف تعيين',
+  'category_rename': 'تعديل تصنيف تعيين',
+  'category_delete': 'حذف تصنيف تعيين',
 };
+
+/// A saved "employment type" choice for registrations.
+class EmploymentType {
+  EmploymentType(this.id, this.name);
+  final String id;
+  final String name;
+}
 
 class AuditEntry {
   AuditEntry({
